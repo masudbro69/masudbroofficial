@@ -1,0 +1,105 @@
+name: AI Trading Bot
+
+# Runs the bot on GitHub's infrastructure and reports every session
+# to Telegram. Scheduled runs start automatically; you can also start
+# one manually from: Actions → AI Trading Bot → Run workflow.
+
+on:
+  schedule:
+    # Every 30 minutes. GitHub may delay cron jobs a few minutes.
+    # Edit freely, e.g. "*/15 * * * *" (every 15 min) or "0 */2 * * *" (every 2h).
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      trades:
+        description: "Trades per session"
+        required: false
+        default: "5"
+      amount:
+        description: "Stake per trade (USD, paper)"
+        required: false
+        default: "1"
+      expiry:
+        description: "Expiry in seconds"
+        required: false
+        default: "60"
+      ai_mode:
+        description: "AI decision mode: ai | both | tech"
+        required: false
+        default: "ai"
+      quick_test:
+        description: "Quick smoke test (simulated feed, instant resolve)"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ai-trading-bot
+  cancel-in-progress: false
+
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # --- Secrets (Settings → Secrets and variables → Actions) ---
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      OPENCODE_ZEN_API_KEY: ${{ secrets.OPENCODE_ZEN_API_KEY }}
+      # --- Optional tuning via Repository Variables (with defaults) ---
+      OPENCODE_ZEN_MODELS: ${{ vars.OPENCODE_ZEN_MODELS || 'big-pickle,deepseek-v4-flash-free,minimax-m3-free,qwen3.6-plus-free,nemotron-3-ultra-free,mimo-v2.5-free' }}
+      AI_DECISION_MODE: ${{ github.event.inputs.ai_mode || vars.AI_DECISION_MODE || 'ai' }}
+      BOT_MODE: ${{ vars.BOT_MODE || 'paper' }}
+      ASSETS: ${{ vars.ASSETS || 'BTCUSDT,ETHUSDT,BNBUSDT' }}
+      INTERVAL: ${{ vars.INTERVAL || '1m' }}
+      TRADES_PER_SESSION: ${{ github.event.inputs.trades || vars.TRADES_PER_SESSION || '5' }}
+      TRADE_AMOUNT: ${{ github.event.inputs.amount || vars.TRADE_AMOUNT || '1.0' }}
+      EXPIRY_SECONDS: ${{ github.event.inputs.expiry || vars.EXPIRY_SECONDS || '60' }}
+      PAYOUT_PCT: ${{ vars.PAYOUT_PCT || '0.92' }}
+      STARTING_BALANCE: ${{ vars.STARTING_BALANCE || '1000.0' }}
+      SESSION_MINUTES: ${{ vars.SESSION_MINUTES || '18' }}
+      SIGNAL_COOLDOWN_SECONDS: ${{ vars.SIGNAL_COOLDOWN_SECONDS || '15' }}
+      MAX_CONSECUTIVE_LOSSES: ${{ vars.MAX_CONSECUTIVE_LOSSES || '3' }}
+      STOP_LOSS_PCT: ${{ vars.STOP_LOSS_PCT || '10.0' }}
+      MARKET_DATA_SOURCE: ${{ vars.MARKET_DATA_SOURCE || 'auto' }}
+      INSTANT_RESOLVE: ${{ github.event.inputs.quick_test && 'true' || 'false' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Quick smoke test (simulated market)
+        if: ${{ github.event.inputs.quick_test == 'true' || github.event.inputs.quick_test == true }}
+        run: python -m bot.main --quick-test --trades 3
+
+      - name: Run trading session
+        if: ${{ github.event.inputs.quick_test != 'true' && github.event.inputs.quick_test != true }}
+        run: python -m bot.main --verbose
+
+      - name: Upload session logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trading-logs-${{ github.run_id }}
+          path: logs/
+          retention-days: 14
+
+      - name: Notify failure on Telegram
+        if: failure()
+        run: |
+          python - <<'PY'
+          import os
+          from bot.telegram_client import TelegramClient
+          tg = TelegramClient(os.environ.get("TELEGRAM_BOT_TOKEN",""),
+                              os.environ.get("TELEGRAM_CHAT_ID",""))
+          tg.send("⚠️ <b>Trading workflow FAILED</b>\n"
+                  "Check the Actions tab for details.")
+          PY

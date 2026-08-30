@@ -61,7 +61,7 @@ bot/
     ├── paper.py            # simulated broker (DEFAULT, safe)
     └── expertoption.py     # EXPERIMENTAL stub (disabled, see file docstring)
 tests/test_bot.py           # offline test-suite (6 tests)
-.github/workflows/ai-trading-bot.yml
+deploy/ai-trading-bot.yml       # workflow template (install: setup step 3)
 ```
 
 **Decision pipeline per trade:**
@@ -110,16 +110,22 @@ Same page → **Variables** tab. Everything has a sane default:
 `MAX_CONSECUTIVE_LOSSES` (`3`) · `STOP_LOSS_PCT` (`10.0`) · `SESSION_MINUTES` (`18`) ·
 `MARKET_DATA_SOURCE` (`auto`) · `OPENCODE_ZEN_MODELS` (free-model failover chain)
 
-### 3. Enable the schedule
+### 3. Install the workflow (one-time, 1 minute)
 
-The workflow lives at `.github/workflows/ai-trading-bot.yml`. It runs:
+The ready-made workflow ships at **`deploy/ai-trading-bot.yml`**. GitHub only
+allows workflow files to be added by a human (not by automation), so:
+
+1. Open your repo → **Add file → Create new file**
+2. File name: `.github/workflows/ai-trading-bot.yml`
+3. Paste the full contents of **`deploy/ai-trading-bot.yml`** → **Commit changes**
+   (commit straight to `main` (or your default branch)). GitHub shows a
+   "Workflows need permission" banner — approve it.
+
+Once the file exists on your default branch it runs:
 
 - ⏰ **Automatically** every 30 minutes (edit the `cron:` line to change), and
 - ▶️ **Manually** any time: `Actions → AI Trading Bot → Run workflow`
   (optional inputs: trades, stake, expiry, AI mode, quick smoke test).
-
-> GitHub only fires **scheduled** workflows from the **default branch** — merge
-> the included pull request into `main` to activate the cron.
 
 ---
 
